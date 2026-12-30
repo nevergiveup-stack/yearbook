@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>年記</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#dedee1">
+<!--web--><meta name="description" content="一整年的活動、照片和心得，放在同一個畫面。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="年記">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png"><!--/web-->
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="wrap top">
+  <div class="year">
+    <button id="prev" class="round" aria-label="前一年">‹</button>
+    <h1 id="year"></h1>
+    <button id="next" class="round" aria-label="後一年">›</button>
+  </div>
+  <p id="sum"></p>
+  <div class="seg" id="zoom" role="group" aria-label="看年記的方式"><button data-v="fit">看全年</button><button data-v="title">看標題</button><button data-v="stats">看分析</button></div>
+  <button id="sync" class="pill" hidden></button>
+  <button id="gear" class="pill">設定</button>
+  <button id="add" class="btn go">新增活動</button>
+</header>
+<main class="wrap">
+  <div id="cats" role="group" aria-label="突顯一個類別"></div>
+  <p id="notice" hidden></p>
+  <div id="cal"></div>
+  <div id="stats" hidden></div>
+  <section id="log">
+    <div class="bar">
+      <div class="seg" id="mode" role="group" aria-label="下方顯示內容"><button data-v="rich">照片與心得</button><button data-v="all">全部記錄</button></div>
+      <input id="q" type="search" placeholder="搜尋活動、心得" aria-label="搜尋活動、心得" autocomplete="off">
+    </div>
+    <div id="list"></div>
+  </section>
+</main>
+<div id="peek" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden><span></span><button hidden>復原</button></div>
+
+<dialog id="day" aria-labelledby="dayTitle">
+  <header><button class="round" id="dayPrev" aria-label="前一天">‹</button><h2 id="dayTitle"></h2><button class="round" id="dayNext" aria-label="後一天">›</button><button class="pill" id="dayClose">關閉</button></header>
+  <div id="dayBody"></div>
+  <button class="btn go" id="dayAdd">新增這天的活動</button>
+</dialog>
+
+<dialog id="edit" aria-labelledby="editTitle">
+  <form method="dialog">
+    <header><h2 id="editTitle"></h2><button type="button" class="pill" id="editClose">取消</button></header>
+    <div id="shots"></div>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+    <p class="small" id="shotHint" role="status"></p>
+    <label for="title">活動</label>
+    <input id="title" maxlength="80" autocomplete="off" placeholder="例如：和朋友去台南">
+    <div class="dates"><div><label for="start">開始</label><input id="start" type="date" required></div><div><label for="end">結束</label><input id="end" type="date" required></div></div>
+    <p class="lab" id="catLab">類別</p>
+    <div id="pick" role="radiogroup" aria-labelledby="catLab"></div>
+    <label for="note">心得（可不填）</label>
+    <textarea id="note" rows="4" placeholder="那天發生了什麼？感覺如何？"></textarea>
+    <p id="err" class="danger" role="alert" hidden></p>
+    <button class="btn go" id="save">存起來</button>
+    <button type="button" class="pill danger" id="del">刪除這個活動</button>
+  </form>
+</dialog>
+
+<dialog id="big" aria-label="照片"><button id="bigClose" class="pill">關閉</button><img alt=""><p></p></dialog>
+<script src="samples.js"></script>
+<dialog id="settings" aria-labelledby="setTitle">
+  <header><h2 id="setTitle">設定</h2><button class="pill" id="setClose">關閉</button></header>
+  <p id="store"></p>
+  <div class="acts" id="storeActions"></div>
+  <h3>匯入與備份</h3>
+  <p class="small">可以匯入備份檔，或電腦上的試看版「打開我.html」。已經有的活動不會重複。</p>
+  <div class="acts"><button class="pill" id="importBtn">匯入檔案</button><button class="pill" id="exportBtn">下載備份</button></div>
+  <input id="importFile" type="file" accept=".json,.html,application/json,text/html" hidden>
+  <p class="small" id="ioHint" role="status"></p>
+  <label for="myCats">自己的類別（一行一個）</label>
+  <textarea id="myCats" rows="3" placeholder="例如：登山"></textarea>
+  <p class="small">刪掉類別後，原本的活動會顯示在「其他」。</p>
+  <label for="names">分析裡要統計的名字（一行一個）</label>
+  <textarea id="names" rows="5" placeholder="例如：小美=美美"></textarea>
+  <p class="small">同一個人有不同寫法時，用等號連起來。</p>
+  <p class="small links"><a href="privacy.html">隱私說明</a></p>
+</dialog>
+
+<dialog id="ask"><p></p><form method="dialog" class="acts"><button class="pill" value="no">取消</button><button class="btn go" value="yes" id="askYes"></button></form></dialog>
+<script src="config.js"></script>
+<script src="db.js"></script>
+<script src="drive.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

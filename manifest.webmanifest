@@ -1,0 +1,11 @@
+{
+  "name": "年記", "short_name": "年記", "lang": "zh-Hant",
+  "description": "一整年的活動、照片和心得，放在同一個畫面。",
+  "id": "./", "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#d9d9dd", "theme_color": "#dedee1",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
