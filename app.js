@@ -183,13 +183,29 @@ function stats(list) {
   const card = (title, note, ...kids) => el('section', { className: 'panel' }, el('h2', { textContent: title }), note && el('p', { className: 'small', textContent: note }), ...kids);
   box.replaceChildren(facts, ...[
     card('每個月都在忙什麼', '顏色越深，筆數越多。點類別名稱，可以回到日曆看它的分佈。', el('div', { className: 'scroll' }, grid)),
-    overlap(list, card),
+    seasons(list, card), overlap(list, card),
     card('上半年和下半年', y === now.slice(0, 4) && now < `${y}-12-01` ? '下半年還沒過完，只算到今天。' : '左邊是 1 到 6 月，右邊是 7 到 12 月。', el('div', { className: 'half' }, ...half.flatMap(c => [el('span', { textContent: c.name }), el('b', { textContent: c.a }), el('div', { css: { '--c': c.c } }, el('i', { className: 'a', css: { width: `${c.a / (c.a + c.b) * 100}%` } }), el('i', { css: { width: `${c.b / (c.a + c.b) * 100}%` } })), el('b', { textContent: c.b })]))),
     card('星期幾最常有記錄', one.length ? `單日活動有 ${Math.round(we / one.length * 100)}% 在週六、週日。` : '', bars(wd)),
     names.length ? card('最常出現的名字', '依標題和心得裡有寫到的筆數計算。', bars(names, '#eda3b3')) : null,
     first.length ? card('成就與新開始', '', el('ol', { className: 'miles' }, ...first.map(a => el('li', { css: { '--c': catOf(a.cat).c } }, el('i'), el('small', { textContent: md(a.start) }), el('button', { textContent: name(a).replace(/\s*·?\s*https?:\/\/\S+/g, '') || name(a), onclick: () => openDay(a.start.startsWith(y) ? a.start : `${y}-01-01`) }))))) : null].filter(Boolean));
 }
 
+/* 四季分布：算天數而不是筆數，出門七天的旅行才不會只算一筆。聚會和家人合成「親友」 */
+function seasons(list, card) {
+  const y = String(ui.year), now = today(), Q = d => Math.floor((Number(d.slice(5, 7)) - 1) / 3), kin = ['social', 'family'];
+  const themes = CATS.filter(c => c.id !== 'other' && c.id !== 'family').map(c => c.id === 'social' ? { name: '親友', c: c.c, ids: kin } : { name: c.name, c: c.c, ids: [c.id] }).map(t => {
+    const days = new Set(); for (const a of list) if (t.ids.includes(catOf(a.cat).id)) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(y)) days.add(d);
+    const q = [0, 0, 0, 0]; for (const d of days) q[Q(d)]++; return { ...t, q, n: days.size };
+  }).filter(t => t.n).sort((a, b) => b.n - a.n);
+  if (!themes.length) return null;
+  const max = Math.max(...themes.flatMap(t => t.q)), sum = [0, 1, 2, 3].map(i => themes.reduce((s, t) => s + t.q[i], 0)), part = i => y === now.slice(0, 4) && Q(now) === i && now < `${y}-${['03-31', '06-30', '09-30', '12-31'][i]}`;
+  const say = ['工作', '親友', '旅行'].map(n => themes.find(t => t.name === n)).filter(Boolean).map(t => { const m = Math.max(...t.q), k = t.q.flatMap((v, i) => v === m ? [`第 ${i + 1} 季`] : []); return k.length > 3 ? `${t.name}四季一樣多，各 ${m} 天` : `${t.name}在${k.join('、')}最多，${k.length > 1 ? '各' : '有'} ${m} 天`; });
+  const box = card('四季分布', '數字是有幾天。同一天有兩類活動時，兩類各算一天。「親友」是聚會加家人，「其他」沒有算進去。', say.length ? el('p', { className: 'say', textContent: say.join('；') + '。' }) : null,
+    el('div', { className: 'seasons' }, el('span'), ...[0, 1, 2, 3].map(i => el('div', { className: 'sh' }, el('b', { textContent: `第 ${i + 1} 季` }), el('small', { textContent: part(i) ? `${i * 3 + 1}月到今天` : `${i * 3 + 1}到${i * 3 + 3}月` }))),
+      el('span', { className: 'st', textContent: '比例' }), ...[0, 1, 2, 3].map(i => el('div', { className: 'mix', role: 'img', aria: { label: `第 ${i + 1} 季：${themes.filter(t => t.q[i]).map(t => `${t.name} ${Math.round(t.q[i] / sum[i] * 100)}%`).join('、') || '沒有記錄'}` } }, ...themes.filter(t => t.q[i]).map(t => el('i', { title: `${t.name} ${Math.round(t.q[i] / sum[i] * 100)}%`, css: { '--c': t.c, 'flex-grow': t.q[i] } })))),
+      ...themes.flatMap(t => [el('span', { className: 'st', css: { '--c': t.c } }, el('i'), t.name), ...t.q.map(v => el('div', { className: `sq${v && v === Math.max(...t.q) ? ' peak' : ''}` }, el('div', {}, el('i', { css: { '--c': t.c, width: `${v / max * 100}%` } })), el('b', { textContent: v || '' })))])));
+  box.classList.add('full'); return box;
+}
 /* 不同類別有沒有擠在同一段時間：看每一週有幾類、哪幾天有兩類以上 */
 function overlap(list, card) {
   const y = String(ui.year), a0 = `${y}-01-01`, sun = shift(a0, -dow(a0)), use = list.filter(a => catOf(a.cat).id !== 'other'), days = new Map();
