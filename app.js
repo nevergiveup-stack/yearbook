@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 6; // 改版時和 version.txt、sw.js 一起更新
+const VERSION = 7; // 改版時和 version.txt、sw.js 一起更新
 const $ = id => document.getElementById(id);
 const CATS = [['travel', '旅行', '#8dbbee'], ['social', '聚會', '#eda3b3'], ['family', '家人', '#cf9077'], ['stage', '表演創作', '#d57fc6'], ['work', '工作', '#ecc273'], ['movie', '電影', '#b5a5ee'], ['book', '看書', '#93cba4'], ['life', '生活', '#b8b189'],
   ['build', '做東西', '#6fc4cd'], ['win', '成就', '#f29b6c'], ['start', '新開始', '#d8d46a'], ['other', '其他', '#949aab']].map(([id, name, c]) => ({ id, name, c }));
@@ -9,6 +9,14 @@ let settings = { names: window.SEED?.names || [], cats: window.SEED?.cats || [],
 const applyCats = () => CATS.splice(0, CATS.length, ...[...BASE.slice(0, 3), ...settings.cats, ...BASE.slice(3)].filter(c => !(settings.hidden || []).includes(c.id)));
 applyCats();
 const catOf = id => CATS.find(c => c.id === id) || CATS.at(-1);
+// 一個活動可以有好幾個類別：cats 放全部，cat 是第一個。只有一類時沒有 cats，和舊資料一樣。
+// 還沒更新的裝置只會改 cat，改成不在 cats 裡的類別時，以 cat 為準
+const ids = a => Array.isArray(a.cats) && a.cats.includes(a.cat) ? a.cats : [a.cat];
+const catsOf = a => { const l = [...new Set(ids(a))].map(id => CATS.find(c => c.id === id)).filter(c => c && c.id !== 'other'); return l.length ? l : [CATS.at(-1)]; };
+const has = (a, id) => catsOf(a).some(c => c.id === id), catNames = a => catsOf(a).map(c => c.name).join('、');
+const setCats = (a, l) => { const k = [...new Set(l)].filter(x => x !== 'other'); a.cat = k[0] || 'other'; if (k.length > 1) a.cats = k; else delete a.cats; };
+const blend = (l, to = '135deg') => l.length < 2 ? l[0] : `linear-gradient(${to},${l.map((c, i) => `${c} ${i / l.length * 100}% ${(i + 1) / l.length * 100}%`)})`;
+const tint = (a, to) => blend(catsOf(a).map(c => c.c), to);
 const DOW = '日一二三四五六', pad = n => String(n).padStart(2, '0');
 const utc = s => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 const iso = d => d.toISOString().slice(0, 10);
@@ -61,12 +69,14 @@ const picsOn = (list, d) => list.filter(a => (a.start.startsWith(ui.year) ? a.st
 const pen = document.createElement('canvas').getContext('2d');
 function wide(list) {
   const cal = $('cal'), fitPage = ui.view === 'fit', colW = (cal.clientWidth - 70) / 37, picks = CATS.filter(c => ui.pick.has(c.id)).map(c => c.id), pick = picks.length;
-  const hit = a => ui.pick.has(catOf(a.cat).id), fade = a => pick && !hit(a) ? ' dim' : '';
+  const hit = a => catsOf(a).some(c => ui.pick.has(c.id)), fade = a => pick && !hit(a) ? ' dim' : '';
   cal.className = `${fitPage ? 'fit' : 'title'}${pick ? ' picked' : ''}`;
   // 全年要放進一個畫面：用日曆上緣到視窗下緣的高度，平分給 12 個月
   const H = Math.max(38, Math.min(96, Math.floor((innerHeight - cal.getBoundingClientRect().top - scrollY - 88) / 12)));
   // 點選的類別各占一條橫排；點得越多，每一排越矮，真的放不下時最後幾類共用一排
-  const nL = fitPage ? Math.min(pick, Math.max(1, Math.floor((H - 22) / 6))) : pick, L = pick ? Math.min(17, Math.floor((H - 22) / nL)) : 0, lane = a => Math.min(picks.indexOf(catOf(a.cat).id), nL - 1), words = !fitPage || L >= 11;
+  const nL = fitPage ? Math.min(pick, Math.max(1, Math.floor((H - 22) / 6))) : pick, L = pick ? Math.min(17, Math.floor((H - 22) / nL)) : 0, words = !fitPage || L >= 11;
+  // 有好幾類的活動，會出現在每個被點選的類別那一排，顏色用那一類的
+  const inLane = (a, l) => picks.find((id, i) => Math.min(i, nL - 1) === l && has(a, id)), paintIn = l => a => catOf(inLane(a, l)).c;
   if (fitPage) for (const [k, v] of [['--h', H], ['--L', L], ['--ph', H - nL * L - 8]]) cal.style.setProperty(k, `${v}px`);
   cal.classList.toggle('mini', !!pick && !words); cal.classList.toggle('slim', fitPage && !!pick && L < 15);
   pen.font = `700 12.5px ${getComputedStyle(document.body).fontFamily}`;
@@ -82,36 +92,38 @@ function wide(list) {
     // 跨日活動畫成長條；有點選類別時，每一類排在自己的橫排
     for (const a of mine.filter(a => a.start !== a.end)) {
       const s = a.start < a0 ? 1 : Number(a.start.slice(8)), e = a.end > z0 ? n : Number(a.end.slice(8)), low = pick && !hit(a);
-      const b = el('button', { className: `sp${a.start < a0 ? ' l' : ''}${a.end > z0 ? ' r' : ''}${fade(a)}${hit(a) ? ' hit' : ''}`, textContent: name(a), css: { '--c': catOf(a.cat).c } });
-      let l = pick ? (low ? nL : lane(a)) : 0, row;
+      for (const on of low || !pick ? [-1] : lanes.slice(0, nL).flatMap((_, l) => inLane(a, l) ? [l] : [])) {
+      const b = el('button', { className: `sp${a.start < a0 ? ' l' : ''}${a.end > z0 ? ' r' : ''}${fade(a)}${hit(a) ? ' hit' : ''}${on < 0 && catsOf(a).length > 1 ? ' multi' : ''}`, textContent: name(a), css: { '--c': on < 0 ? tint(a, '180deg') : paintIn(on)(a) } });
+      let l = pick ? (low ? nL : on) : 0, row;
       if (fitPage && pick) { if (low || !take(l, s, e)) { b.classList.add('thin'); b.classList.remove('hit'); row = nL + 2; } else row = l + 2; }
       else { while (!take(l, s, e)) l = pick && l < nL ? nL : l + 1; row = fitPage ? 2 : l + 2; if (!pick) b.lane = l; }
       for (const x of Object.entries(at(s, e, row))) b.style.setProperty(...x);
       hook(b, [a]); bits.push(b);
+      }
     }
     if (fitPage && !pick && lanes.length > 1) for (const b of bits) if (b.lane != null) { const k = 1 / lanes.length; b.classList.add('part'); b.style.setProperty('--k', k); b.style.setProperty('--l', b.lane); }
     const singles = mine.filter(a => a.start === a.end), dayOf = a => Number(a.start.slice(8));
     const group = l => [...Map.groupBy(l, dayOf)].sort((x, y) => x[0] - y[0]);
-    const put = (g, d, row, s, e, flip, text, cls = '') => {
-      const b = el('button', { className: `ev${flip ? ' flip' : ''}${text ? '' : ' only'}${cls}${g.some(a => ['win', 'start'].includes(catOf(a.cat).id)) ? ' star' : ''}`, aria: { label: g.map(name).join('、') }, css: { ...at(s, e, row), '--c': catOf(g[0].cat).c } },
-        ...g.slice(0, 5).map(a => el('i', { className: fade(a), css: { '--c': catOf(a.cat).c } })), text && el('span', { textContent: g.map(name).join('、') }));
+    const put = (g, d, row, s, e, flip, text, cls = '', color = a => tint(a)) => {
+      const b = el('button', { className: `ev${flip ? ' flip' : ''}${text ? '' : ' only'}${cls}${g.some(a => has(a, 'win') || has(a, 'start')) ? ' star' : ''}`, aria: { label: g.map(name).join('、') }, css: { ...at(s, e, row), '--c': color(g[0]) } },
+        ...g.slice(0, 5).map(a => el('i', { className: fade(a), css: { '--c': color(a) } })), text && el('span', { textContent: g.map(name).join('、') }));
       hook(b, g); bits.push(b);
     };
     const cols = g => Math.ceil((pen.measureText(g.map(name).join('、')).width + 14 + 11 * Math.min(5, g.length)) / colW);
     const left = singles.filter(a => !hit(a));
     for (let l = 0; l < nL; l++) {
-      const bars = [...lanes[l]], own = singles.filter(a => hit(a) && lane(a) === l), inBar = a => bars.some(([s, e]) => dayOf(a) >= s && dayOf(a) <= e);
+      const bars = [...lanes[l]], own = singles.filter(a => inLane(a, l)), inBar = a => bars.some(([s, e]) => dayOf(a) >= s && dayOf(a) <= e);
       left.push(...own.filter(inBar)); // 落在同一排長條裡的那天，改放到最下面
       const front = group(own.filter(a => !inBar(a))); let used = -off;
       front.forEach(([d, g], i) => {
         used = Math.max(used, ...bars.filter(b => b[1] < d).map(b => b[1]));
         const room = Math.min(front[i + 1]?.[0] ?? last + 1, ...bars.filter(b => b[0] > d).map(b => b[0])) - d, back = d - used, full = cols(g);
         const flip = room < Math.min(full, 3) && back > room && back >= Math.min(full, 3), w = Math.min(full, flip ? back : room, 7), text = words && (w >= full || w >= 2);
-        flip && text ? put(g, d, l + 2, d - w + 1, d, true, true, ' hit') : put(g, d, l + 2, d, text ? d + w - 1 : d, false, text, ' hit');
+        flip && text ? put(g, d, l + 2, d - w + 1, d, true, true, ' hit', paintIn(l)) : put(g, d, l + 2, d, text ? d + w - 1 : d, false, text, ' hit', paintIn(l));
         used = text && !flip ? d + w - 1 : d;
       });
     }
-    const rest = group(left);
+    const rest = group([...new Set(left)]);
     if (fitPage) for (const [d, g] of rest) put(g, d, pick ? nL + 2 : 3, d, d, false, false);
     else for (const [d, g] of rest) {
       const full = cols(g), top = nL, cls = pick && !g.some(hit) ? ' dim' : ''; let done = false;
@@ -132,14 +144,14 @@ function wide(list) {
       const b = el('button', { className: `d${d === 1 ? ' a' : d === n ? ' z' : ''}${dow(day) % 6 ? '' : ' we'}${day === today() ? ' today' : ''}`, css: { 'grid-column': off + d + 1 }, aria: { label: `${md(day)} 週${DOW[dow(day)]}，${onDay(list, day).length} 個活動` } }, el('span', { textContent: d }));
       b.dataset.day = day;
       if (p.length) b.append(paint(el('div', { className: `ph${bright ? '' : ' dim'}${pick || mine.some(a => a.start !== a.end && a.start <= day && a.end >= day) ? '' : ' more'}` }, p.length > 1 && el('b', { textContent: p.length })), p[0]));
-      if (over[d]) b.append(el('div', { className: 'dots' }, ...over[d].map(a => el('i', { className: fade(a), css: { '--c': catOf(a.cat).c } }))));
+      if (over[d]) b.append(el('div', { className: 'dots' }, ...over[d].map(a => el('i', { className: fade(a), css: { '--c': tint(a) } }))));
       row.append(b);
     }
     row.append(...bits); return row;
   }));
 }
 function tall(list) {
-  const cal = $('cal'), pick = ui.pick.size, hit = a => !pick || ui.pick.has(catOf(a.cat).id); cal.className = `tall${pick ? ' picked' : ''}`;
+  const cal = $('cal'), pick = ui.pick.size, lit = a => catsOf(a).filter(c => !pick || ui.pick.has(c.id)).map(c => c.c), hit = a => lit(a).length > 0; cal.className = `tall${pick ? ' picked' : ''}`;
   cal.style.setProperty('--h', `${Math.max(12, Math.min(24, Math.floor((innerHeight - cal.getBoundingClientRect().top - scrollY - 82) / 37)))}px`);
   const cells = [el('span'), ...Array.from({ length: 12 }, (_, i) => el('h2', { textContent: i + 1, aria: { label: `${i + 1}月` } }))];
   for (let i = 0; i < 37; i++) {
@@ -149,10 +161,10 @@ function tall(list) {
       if (d < 1 || d > daysIn(ui.year, m)) { cells.push(el('span')); continue; }
       const day = `${ui.year}-${pad(m)}-${pad(d)}`, all = onDay(list, day), here = all.filter(hit), one = here.find(a => a.start === a.end), span = here.find(a => a.start !== a.end), p = picsOn(list.filter(hit), day);
       const b = el('button', { className: `c${dow(day) % 6 ? '' : ' we'}${day === today() ? ' today' : ''}${one ? ' has' : ''}${pick && here.length ? ' hit' : ''}`, aria: { label: `${md(day)}，${all.length} 個活動` } });
-      const cs = [...new Set(here.filter(a => a.start === a.end).map(a => catOf(a.cat).c))].slice(0, 3);
-      if (one) b.style.setProperty('--c', `linear-gradient(90deg,${cs.map((c, i) => `${c} ${i / cs.length * 100}% ${(i + 1) / cs.length * 100}%`)})`);
+      const cs = [...new Set(here.filter(a => a.start === a.end).flatMap(lit))].slice(0, 3);
+      if (one) b.style.setProperty('--c', blend(cs, '90deg'));
       if (p.length && !pick) b.append(paint(el('div', { className: 'ph' }), p[0]));
-      if (span) b.append(el('div', { className: 'sb', css: { '--c': catOf(span.cat).c, ...(one || (p.length && !pick) ? {} : { width: '100%' }) } }));
+      if (span) b.append(el('div', { className: 'sb', css: { '--c': blend(lit(span).slice(0, 3), one || (p.length && !pick) ? '180deg' : '90deg'), ...(one || (p.length && !pick) ? {} : { width: '100%' }) } }));
       if (!p.length || pick) b.append(el('span', { textContent: d }));
       b.dataset.day = day; cells.push(b);
     }
@@ -164,14 +176,14 @@ function tall(list) {
 function stats(list) {
   const y = String(ui.year), now = today(), box = $('stats'), M = a => a.start < `${y}-01-01` ? 0 : Number(a.start.slice(5, 7)) - 1;
   if (list.length < 5) { box.replaceChildren(el('p', { className: 'empty', textContent: '記錄再多一點，這裡就會出現分析。' })); return; }
-  const cats = CATS.map(c => ({ ...c, l: list.filter(a => catOf(a.cat).id === c.id) })).filter(c => c.l.length).sort((a, b) => (a.id === 'other') - (b.id === 'other') || b.l.length - a.l.length);
-  const months = Array.from({ length: 12 }, (_, m) => list.filter(a => M(a) === m)), top = l => cats.map(c => [c.name, l.filter(a => catOf(a.cat).id === c.id).length]).filter(c => c[0] !== '其他').sort((a, b) => b[1] - a[1])[0];
+  const cats = CATS.map(c => ({ ...c, l: list.filter(a => has(a, c.id)) })).filter(c => c.l.length).sort((a, b) => (a.id === 'other') - (b.id === 'other') || b.l.length - a.l.length);
+  const months = Array.from({ length: 12 }, (_, m) => list.filter(a => M(a) === m)), top = l => cats.map(c => [c.name, l.filter(a => has(a, c.id)).length]).filter(c => c[0] !== '其他').sort((a, b) => b[1] - a[1])[0];
   const on = new Set(); for (const a of list) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(y)) on.add(d);
   const end = y === now.slice(0, 4) ? now : `${y}-12-31`; let run = [0], gap = [0], r = 0, g = 0, total = 0;
   for (let d = `${y}-01-01`; d <= end; d = shift(d, 1)) { total++; if (on.has(d)) { r++; g = 0; } else { g++; r = 0; } if (r > run[0]) run = [r, d]; if (g > gap[0]) gap = [g, d]; }
   const range = ([n, d]) => n > 1 ? `${md(shift(d, 1 - n))}到${md(d)}` : md(d);
   const max = Math.max(...months.map(l => l.length)), busy = months.findIndex(l => l.length === max), bt = top(months[busy]);
-  const trips = list.filter(a => catOf(a.cat).id === 'travel' && a.start !== a.end).map(a => ({ a, n: Math.round((utc(a.end) - utc(a.start)) / 864e5) + 1 })).sort((a, b) => b.n - a.n), away = new Set(trips.flatMap(({ a, n }) => Array.from({ length: n }, (_, i) => shift(a.start, i)).filter(d => d.startsWith(y))));
+  const trips = list.filter(a => has(a, 'travel') && a.start !== a.end).map(a => ({ a, n: Math.round((utc(a.end) - utc(a.start)) / 864e5) + 1 })).sort((a, b) => b.n - a.n), away = new Set(trips.flatMap(({ a, n }) => Array.from({ length: n }, (_, i) => shift(a.start, i)).filter(d => d.startsWith(y))));
   const fact = (big, label, more) => el('div', { className: 'fact' }, el('b', { textContent: big }), el('span', { textContent: label }), more && el('small', { textContent: more }));
   const facts = el('div', { className: 'facts' },
     fact(`${busy + 1}月`, '記錄最多的月份', `${max} 筆${bt?.[1] > 1 ? `，最多的是${bt[0]}，有 ${bt[1]} 筆` : ''}`),
@@ -179,37 +191,37 @@ function stats(list) {
     trips.length ? fact(`${away.size} 天`, '在旅行', `${trips.length} 趟，最長的是「${name(trips[0].a)}」，${trips[0].n} 天`) : null,
     fact(`${run[0]} 天`, '最長的連續記錄', range(run)), gap[0] ? fact(`${gap[0]} 天`, '最長的空白', `${range(gap)}沒有記錄`) : null);
   // 類別 × 月份
-  const peak = Math.max(...cats.flatMap(c => months.map(l => l.filter(a => catOf(a.cat).id === c.id).length)));
+  const peak = Math.max(...cats.flatMap(c => months.map(l => l.filter(a => has(a, c.id)).length)));
   const grid = el('div', { className: 'heat' }, el('span'), ...months.map((_, i) => el('span', { className: 'hd', textContent: i + 1 }, el('u', { textContent: '月' }))), el('span', { className: 'hd', textContent: '全年' }),
     ...cats.flatMap(c => [el('button', { className: 'cat', css: { '--c': c.c }, onclick: () => { ui.pick = new Set([c.id]); ui.view = 'fit'; render(); scrollTo(0, 0); } }, el('i'), c.name),
-      ...months.map((l, i) => { const k = l.filter(a => catOf(a.cat).id === c.id).length; return el('span', { className: 'cell', textContent: k || '', aria: { label: `${i + 1}月${c.name} ${k} 筆` }, css: { background: k ? `color-mix(in srgb,${c.c} ${Math.round(28 + 72 * k / peak)}%,#ffffffa0)` : '#ffffff40' } }); }), el('b', { textContent: c.l.length })]),
+      ...months.map((l, i) => { const k = l.filter(a => has(a, c.id)).length; return el('span', { className: 'cell', textContent: k || '', aria: { label: `${i + 1}月${c.name} ${k} 筆` }, css: { background: k ? `color-mix(in srgb,${c.c} ${Math.round(28 + 72 * k / peak)}%,#ffffffa0)` : '#ffffff40' } }); }), el('b', { textContent: c.l.length })]),
     el('span', { className: 'sumrow', textContent: '合計' }), ...months.map(l => el('span', { className: 'sumrow', textContent: l.length || '' })), el('b', { className: 'sumrow', textContent: list.length }));
   const bars = (rows, color) => { const mx = Math.max(...rows.map(r => r[1])); return el('div', { className: 'bars' }, ...rows.flatMap(([t, n]) => [el('span', { textContent: t }), el('div', {}, el('i', { css: { width: `${n / mx * 100}%`, ...(color ? { '--c': color } : {}) } })), el('b', { textContent: n })])); };
   const one = list.filter(a => a.start === a.end), wd = [1, 2, 3, 4, 5, 6, 0].map(i => [`週${DOW[i]}`, one.filter(a => dow(a.start) === i).length]), we = wd[5][1] + wd[6][1];
   const half = cats.filter(c => c.id !== 'other').map(c => { const a = c.l.filter(x => M(x) < 6).length; return { ...c, a, b: c.l.length - a }; }).sort((p, q) => (q.b - q.a) - (p.b - p.a));
   const names = (settings.names).map(n => { const ks = n.split('|'); return [ks[0], list.filter(a => ks.some(k => `${a.title} ${a.note}`.toLowerCase().includes(k.toLowerCase()))).length]; }).filter(n => n[1] > 1).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  const first = list.filter(a => ['win', 'start'].includes(catOf(a.cat).id));
+  const first = list.filter(a => has(a, 'win') || has(a, 'start'));
   const card = (title, note, ...kids) => el('section', { className: 'panel' }, el('h2', { textContent: title }), note && el('p', { className: 'small', textContent: note }), ...kids);
   box.replaceChildren(facts, ...[
-    card('每個月都在忙什麼', '顏色越深，筆數越多。點類別名稱，可以回到日曆看它的分佈。', el('div', { className: 'scroll' }, grid)),
+    card('每個月都在忙什麼', '顏色越深，筆數越多。點類別名稱，可以回到日曆看它的分佈。' + (list.some(a => catsOf(a).length > 1) ? '一個活動有好幾類時，每一類都會算到，合計只算一筆。' : ''), el('div', { className: 'scroll' }, grid)),
     seasons(list, card), overlap(list, card),
     card('上半年和下半年', y === now.slice(0, 4) && now < `${y}-12-01` ? '下半年還沒過完，只算到今天。' : '左邊是 1 到 6 月，右邊是 7 到 12 月。', el('div', { className: 'half' }, ...half.flatMap(c => [el('span', { textContent: c.name }), el('b', { textContent: c.a }), el('div', { css: { '--c': c.c } }, el('i', { className: 'a', css: { width: `${c.a / (c.a + c.b) * 100}%` } }), el('i', { css: { width: `${c.b / (c.a + c.b) * 100}%` } })), el('b', { textContent: c.b })]))),
     card('星期幾最常有記錄', one.length ? `單日活動有 ${Math.round(we / one.length * 100)}% 在週六、週日。` : '', bars(wd)),
     names.length ? card('最常出現的名字', '依標題和心得裡有寫到的筆數計算。', bars(names, '#eda3b3')) : null,
-    first.length ? card('成就與新開始', '', el('ol', { className: 'miles' }, ...first.map(a => el('li', { css: { '--c': catOf(a.cat).c } }, el('i'), el('small', { textContent: md(a.start) }), el('button', { textContent: name(a).replace(/\s*·?\s*https?:\/\/\S+/g, '') || name(a), onclick: () => openDay(a.start.startsWith(y) ? a.start : `${y}-01-01`) }))))) : null].filter(Boolean));
+    first.length ? card('成就與新開始', '', el('ol', { className: 'miles' }, ...first.map(a => el('li', { css: { '--c': catOf(has(a, 'win') ? 'win' : 'start').c } }, el('i'), el('small', { textContent: md(a.start) }), el('button', { textContent: name(a).replace(/\s*·?\s*https?:\/\/\S+/g, '') || name(a), onclick: () => openDay(a.start.startsWith(y) ? a.start : `${y}-01-01`) }))))) : null].filter(Boolean));
 }
 
 /* 四季分布：算天數而不是筆數，出門七天的旅行才不會只算一筆。聚會和家人合成「親友」 */
 function seasons(list, card) {
   const y = String(ui.year), now = today(), Q = d => Math.floor((Number(d.slice(5, 7)) - 1) / 3), kin = CATS.filter(c => ['social', 'family'].includes(c.id)), both = kin.length > 1;
   const themes = CATS.filter(c => c.id !== 'other' && !(both && c.id === 'family')).map(c => both && c.id === 'social' ? { name: '親友', c: c.c, ids: ['social', 'family'] } : { name: c.name, c: c.c, ids: [c.id] }).map(t => {
-    const days = new Set(); for (const a of list) if (t.ids.includes(catOf(a.cat).id)) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(y)) days.add(d);
+    const days = new Set(); for (const a of list) if (t.ids.some(id => has(a, id))) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(y)) days.add(d);
     const q = [0, 0, 0, 0]; for (const d of days) q[Q(d)]++; return { ...t, q, n: days.size };
   }).filter(t => t.n).sort((a, b) => b.n - a.n);
   if (!themes.length) return null;
   const max = Math.max(...themes.flatMap(t => t.q)), sum = [0, 1, 2, 3].map(i => themes.reduce((s, t) => s + t.q[i], 0)), part = i => y === now.slice(0, 4) && Q(now) === i && now < `${y}-${['03-31', '06-30', '09-30', '12-31'][i]}`;
   const say = [...new Set(['work', 'social', 'family', 'travel'].map(n => themes.find(t => t.ids.includes(n))).filter(Boolean))].map(t => { const m = Math.max(...t.q), k = t.q.flatMap((v, i) => v === m ? [`第 ${i + 1} 季`] : []); return k.length > 3 ? `${t.name}四季一樣多，各 ${m} 天` : `${t.name}在${k.join('、')}最多，${k.length > 1 ? '各' : '有'} ${m} 天`; });
-  const box = card('四季分布', `數字是有幾天。同一天有兩類活動時，兩類各算一天。${both ? '「親友」是聚會加家人，' : ''}「其他」沒有算進去。`, say.length ? el('p', { className: 'say', textContent: say.join('；') + '。' }) : null,
+  const box = card('四季分布', `數字是有幾天。同一天有兩類時，兩類各算一天。${both ? '「親友」是聚會加家人，' : ''}「其他」沒有算進去。`, say.length ? el('p', { className: 'say', textContent: say.join('；') + '。' }) : null,
     el('div', { className: 'seasons' }, el('span'), ...[0, 1, 2, 3].map(i => el('div', { className: 'sh' }, el('b', { textContent: `第 ${i + 1} 季` }), el('small', { textContent: part(i) ? `${i * 3 + 1}月到今天` : `${i * 3 + 1}到${i * 3 + 3}月` }))),
       el('span', { className: 'st', textContent: '比例' }), ...[0, 1, 2, 3].map(i => el('div', { className: 'mix', role: 'img', aria: { label: `第 ${i + 1} 季：${themes.filter(t => t.q[i]).map(t => `${t.name} ${Math.round(t.q[i] / sum[i] * 100)}%`).join('、') || '沒有記錄'}` } }, ...themes.filter(t => t.q[i]).map(t => el('i', { title: `${t.name} ${Math.round(t.q[i] / sum[i] * 100)}%`, css: { '--c': t.c, 'flex-grow': t.q[i] } })))),
       ...themes.flatMap(t => [el('span', { className: 'st', css: { '--c': t.c } }, el('i'), t.name), ...t.q.map(v => el('div', { className: `sq${v && v === Math.max(...t.q) ? ' peak' : ''}` }, el('div', {}, el('i', { css: { '--c': t.c, width: `${v / max * 100}%` } })), el('b', { textContent: v || '' })))])));
@@ -217,29 +229,39 @@ function seasons(list, card) {
 }
 /* 不同類別有沒有擠在同一段時間：看每一週有幾類、哪幾天有兩類以上 */
 function overlap(list, card) {
-  const y = String(ui.year), a0 = `${y}-01-01`, sun = shift(a0, -dow(a0)), use = list.filter(a => catOf(a.cat).id !== 'other'), days = new Map();
-  for (const a of use) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(y)) (days.get(d) ?? days.set(d, new Set()).get(d)).add(catOf(a.cat).id);
+  const y = String(ui.year), a0 = `${y}-01-01`, sun = shift(a0, -dow(a0)), use = list.filter(a => !has(a, 'other')), days = new Map();
+  for (const a of use) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(y)) (days.get(d) ?? days.set(d, []).get(d)).push(a);
+  // 同一個活動選了兩類，不算兩類重疊：要各有一個活動，只屬於其中一類，才算
+  const apart = (l, p, q) => l.some(a => has(a, p) && !has(a, q)) && l.some(a => has(a, q) && !has(a, p));
+  const pairsIn = l => { const c = CATS.filter(c => l.some(a => has(a, c.id))); return c.flatMap((p, i) => c.slice(i + 1).filter(q => apart(l, p.id, q.id)).map(q => `${p.name}和${q.name}`)); };
+  // 一週有幾類：找出最多個彼此分得開的類別，分不開的併在一起顯示
+  const stack = l => {
+    const c = CATS.filter(c => l.some(a => has(a, c.id))); let most = [];
+    (function grow(got, rest) { if (got.length + rest.length <= most.length) return; if (!rest.length) { most = got; return; } const [p, ...r] = rest; grow([...got, p], r.filter(q => apart(l, p.id, q.id))); grow(got, r); })([], c);
+    const out = most.map(c => [c]); for (const q of c) if (!most.includes(q)) out.find(([p]) => !apart(l, p.id, q.id)).push(q);
+    return out.map(g => ({ name: g.map(c => c.name).join('、'), c: blend(g.map(c => c.c), '90deg'), ids: g.map(c => c.id) }));
+  };
   const weeks = [];
   for (let s = sun; s <= `${y}-12-31`; s = shift(s, 7)) {
     const e = shift(s, 6), l = use.filter(a => a.start <= e && a.end >= s);
-    weeks.push({ s: s < a0 ? a0 : s, e: e > `${y}-12-31` ? `${y}-12-31` : e, l, cats: CATS.filter(c => l.some(a => catOf(a.cat).id === c.id)) });
+    weeks.push({ s: s < a0 ? a0 : s, e: e > `${y}-12-31` ? `${y}-12-31` : e, l, cats: stack(l) });
   }
   const top = Math.max(...weeks.map(w => w.cats.length)); if (top < 2) return null;
   const best = weeks.filter(w => w.cats.length === top).sort((a, b) => b.l.length - a.l.length);
-  const both = [...days].filter(([, c]) => c.size > 1), mon = Array.from({ length: 12 }, (_, m) => both.filter(([d]) => Number(d.slice(5, 7)) === m + 1).length), mt = Math.max(...mon);
+  const both = [...days].map(([d, l]) => [d, pairsIn(l)]).filter(([, p]) => p.length), mon = Array.from({ length: 12 }, (_, m) => both.filter(([d]) => Number(d.slice(5, 7)) === m + 1).length), mt = Math.max(...mon);
   const pairs = new Map();
-  for (const [, c] of both) { const k = CATS.filter(x => c.has(x.id)).map(x => x.name); k.forEach((p, i) => k.slice(i + 1).forEach(q => pairs.set(`${p}和${q}`, (pairs.get(`${p}和${q}`) || 0) + 1))); }
+  for (const [, l] of both) for (const k of l) pairs.set(k, (pairs.get(k) || 0) + 1);
   const pair = [...pairs].sort((a, b) => b[1] - a[1]).slice(0, 5), range = w => w.s === w.e ? md(w.s) : `${md(w.s)}到${md(w.e)}`;
   const detail = el('div', { className: 'wkInfo', aria: { live: 'polite' } });
   const cols = weeks.map(w => el('button', { disabled: !w.l.length, title: `${range(w)}，${w.cats.length} 類`, aria: { label: `${range(w)}，${w.cats.length} 類` }, onclick: () => show(w) }, ...w.cats.map(c => el('i', { css: { '--c': c.c } }))));
   function show(w) {
     cols.forEach((b, i) => b.setAttribute('aria-pressed', weeks[i] === w));
-    detail.replaceChildren(el('b', { textContent: `${range(w)}，${w.cats.length} 類、${w.l.length} 筆` }), ...w.cats.map(c => el('p', { css: { '--c': c.c } }, el('i'), el('span', { textContent: `${c.name}：${w.l.filter(a => catOf(a.cat).id === c.id).map(name).join('、')}` }))));
+    detail.replaceChildren(el('b', { textContent: `${range(w)}，${w.cats.length} 類、${w.l.length} 筆` }), ...w.cats.map(c => el('p', { css: { '--c': c.c } }, el('i'), el('span', { textContent: `${c.name}：${w.l.filter(a => c.ids.some(id => has(a, id))).map(name).join('、')}` }))));
   }
   show(best[0]);
   const text = [`重疊最明顯的一週是 ${range(best[0])}，同時有 ${top} 類活動${best.length > 1 ? `；另外 ${best.slice(1, 4).map(range).join('、')}${best.length > 4 ? '等' : ''}也有 ${top} 類` : ''}。`,
     mt ? `以月份來看，${mon.flatMap((n, i) => n === mt ? [`${i + 1}月`] : []).join('、')}最明顯，有 ${mt} 天同一天出現兩類以上。` : ''].join('');
-  const box = card('活動重疊在什麼時候', '每一直條是一週，疊得越高，那週不同類別的活動越多。點直條看內容。', el('p', { className: 'say', textContent: text }),
+  const box = card('活動重疊在什麼時候', '每一直條是一週，疊得越高，那週不同類別的活動越多。點直條看內容。' + (use.some(a => catsOf(a).length > 1) ? '同一個活動選了好幾類，不算重疊。' : ''), el('p', { className: 'say', textContent: text }),
     el('div', { className: 'weeks', css: { '--n': weeks.length, '--top': top } }, ...cols, ...Array.from({ length: 12 }, (_, m) => el('small', { textContent: m + 1, css: { 'grid-column': Math.floor((utc(`${y}-${pad(m + 1)}-01`) - utc(sun)) / 6048e5) + 1 } }, el('u', { textContent: '月' })))),
     el('div', { className: 'lapRow' }, detail,
       el('div', {}, el('h3', { textContent: '每月有幾天重疊' }), el('div', { className: 'mon' }, ...mon.map((n, i) => el('span', {}, el('b', { textContent: n || '' }), el('i', { css: { height: `${mt ? n / mt * 54 : 0}px` } }), el('small', { textContent: i + 1 }))))),
@@ -255,7 +277,7 @@ function hook(b, g) {
 function peek(at, list) {
   const box = $('peek'), a = list.find(a => a.photos.length), kids = [];
   if (a) { const im = el('img', { alt: '' }); im.onload = place; kids.push(paint(im, a.photos[0])); }
-  for (const x of list.slice(0, 5)) kids.push(el('b', { textContent: name(x) }), el('small', { textContent: `${when(x)}・${catOf(x.cat).name}` }), x.note ? el('p', { textContent: x.note }) : '');
+  for (const x of list.slice(0, 5)) kids.push(el('b', { textContent: name(x) }), el('small', { textContent: `${when(x)}・${catNames(x)}` }), x.note ? el('p', { textContent: x.note }) : '');
   box.replaceChildren(...kids); box.hidden = false; place();
   function place() {
     const r = at.getBoundingClientRect(), h = box.offsetHeight;
@@ -287,18 +309,18 @@ $('cal').addEventListener('mouseleave', () => { $('peek').hidden = true; });
 /* ---------- 整頁 ---------- */
 function render() {
   const all = inYear(), wrap = $('cats').clientWidth;
-  for (const id of ui.pick) if (!all.some(a => catOf(a.cat).id === id)) ui.pick.delete(id);
-  const clear = () => { ui.pick.clear(); render(); };
+  for (const id of ui.pick) if (!all.some(a => has(a, id))) ui.pick.delete(id);
+  const picked = a => catsOf(a).some(c => ui.pick.has(c.id)), clear = () => { ui.pick.clear(); render(); };
   $('year').textContent = ui.year; document.title = `${ui.year} 年記`;
   $('peek').hidden = true;
   const days = new Set(), trip = new Set();
-  for (const a of all) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(ui.year)) { days.add(d); if (catOf(a.cat).id === 'travel' && a.start !== a.end) trip.add(d); }
+  for (const a of all) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(ui.year)) { days.add(d); if (has(a, 'travel') && a.start !== a.end) trip.add(d); }
   $('sum').textContent = all.length ? [`${all.length} 個活動`, `${all.reduce((s, a) => s + a.photos.length, 0)} 張照片`, trip.size && `旅行 ${trip.size} 天`, `${days.size} 天有記錄`].filter(Boolean).join('，') : '還沒有記錄';
-  $('cats').replaceChildren(...CATS.map(c => [c, all.filter(a => catOf(a.cat) === c).length]).filter(([, n]) => n).map(([c, n]) => el('button', {
+  $('cats').replaceChildren(...CATS.map(c => [c, all.filter(a => has(a, c.id)).length]).filter(([, n]) => n).map(([c, n]) => el('button', {
     css: { '--c': c.c }, aria: { pressed: ui.pick.has(c.id) }, onclick: () => { ui.pick.delete(c.id) || ui.pick.add(c.id); if (ui.view === 'stats') ui.view = 'fit'; render(); },
   }, el('i'), c.name, el('b', { textContent: n }))), ui.pick.size ? el('button', { className: 'clear', textContent: '全部顯示', onclick: clear }) : '');
   $('cats').classList.toggle('on', !!ui.pick.size);
-  if (ui.pick.size) $('sum').replaceChildren(`${CATS.filter(c => ui.pick.has(c.id)).map(c => c.name).join('、')}，共 ${all.filter(a => ui.pick.has(catOf(a.cat).id)).length} 個活動`, el('button', { textContent: '全部顯示', onclick: clear }));
+  if (ui.pick.size) $('sum').replaceChildren(`${CATS.filter(c => ui.pick.has(c.id)).map(c => c.name).join('、')}，共 ${all.filter(picked).length} 個活動`, el('button', { textContent: '全部顯示', onclick: clear }));
   for (const b of $('zoom').children) b.setAttribute('aria-pressed', b.dataset.v === (wrap < 730 && ui.view === 'title' ? 'fit' : ui.view));
   syncButton();
   const kids = [];
@@ -312,17 +334,17 @@ function render() {
 }
 function addSamples() { const s = sampleData(ui.year); for (const [k, v] of Object.entries(s.pics)) urls.set(k, v); for (const a of s.acts) acts.set(a.id, a); render(); }
 function drawList() {
-  const list = inYear().filter(a => !ui.pick.size || ui.pick.has(catOf(a.cat).id));
+  const list = inYear().filter(a => !ui.pick.size || catsOf(a).some(c => ui.pick.has(c.id)));
   for (const b of $('mode').children) b.setAttribute('aria-pressed', b.dataset.v === ui.mode);
   const q = $('q').value.trim().toLowerCase();
-  const found = list.filter(a => (ui.mode === 'all' || a.photos.length || a.note) && (!q || `${a.title} ${a.note} ${catOf(a.cat).name}`.toLowerCase().includes(q)));
+  const found = list.filter(a => (ui.mode === 'all' || a.photos.length || a.note) && (!q || `${a.title} ${a.note} ${catNames(a)}`.toLowerCase().includes(q)));
   const all = ui.mode === 'all', out = all || !found.length ? [] : [el('div', { className: 'cards' })]; let last = '';
   for (const a of found) {
     const m = a.start < `${ui.year}-01-01` ? 1 : Number(a.start.slice(5, 7));
     if (all && m !== last) { last = m; out.push(el('h3', { textContent: `${m}月` }), el('div')); }
     const go = () => openDay(a.start.startsWith(ui.year) ? a.start : `${ui.year}-01-01`);
     out.at(-1).append(all
-      ? el('button', { className: 'item', css: { '--c': catOf(a.cat).c }, onclick: go }, el('small', { textContent: a.start === a.end ? when(a) : `${md(a.start)}起` }), el('i'), el('span', { textContent: name(a) + (a.photos.length ? `　${a.photos.length} 張照片` : '') }))
+      ? el('button', { className: 'item', css: { '--c': tint(a) }, onclick: go }, el('small', { textContent: a.start === a.end ? when(a) : `${md(a.start)}起` }), el('i'), el('span', { textContent: name(a) + (a.photos.length ? `　${a.photos.length} 張照片` : '') }))
       : el('button', { className: 'card', onclick: go }, a.photos.length ? paint(el('img', { alt: '', loading: 'lazy' }), a.photos[0]) : null, el('small', { textContent: when(a) }), el('b', { textContent: name(a) }), a.note ? el('p', { textContent: a.note }) : null));
   }
   $('list').replaceChildren(...(out.length ? out : [el('p', { className: 'empty', textContent: q ? '找不到符合的活動' : '加上照片或心得後，會出現在這裡。' })]));
@@ -334,9 +356,9 @@ function openDay(d) {
   day = d; const list = onDay(inYear(), d);
   $('dayTitle').textContent = `${md(d)} 週${DOW[dow(d)]}`;
   $('dayPrev').disabled = d.endsWith('-01-01'); $('dayNext').disabled = d.endsWith('-12-31');
-  $('dayBody').replaceChildren(...(list.length ? list.map(a => el('article', { className: 'act', css: { '--c': catOf(a.cat).c } },
+  $('dayBody').replaceChildren(...(list.length ? list.map(a => el('article', { className: 'act', css: { '--c': tint(a) } },
     el('div', { className: 'h' }, el('i'), el('b', { textContent: name(a) }), el('button', { textContent: '編輯', aria: { label: `編輯「${name(a)}」` }, onclick: () => { $('day').close(); openEdit(a); } })),
-    el('small', { className: 'small', textContent: catOf(a.cat).name + (a.start === a.end ? '' : `，${when(a)}`) }),
+    el('small', { className: 'small', textContent: catNames(a) + (a.start === a.end ? '' : `，${when(a)}`) }),
     a.note ? el('p', { textContent: a.note }) : null,
     a.photos.length ? el('div', { className: 'pics' }, ...a.photos.map(p => paint(el('img', { alt: name(a), onclick: e => zoom(e.target.src, a) }), p))) : null))
     : [el('p', { className: 'empty', textContent: '這天沒有記錄。' })]));
@@ -363,13 +385,15 @@ function openEdit(a, s, e) {
   $('newCat').hidden = true; $('newCatName').value = '';
   drawShots(); drawPick(); $('edit').showModal(); $('edit').scrollTop = 0;
 }
-const drawPick = () => $('pick').replaceChildren(...CATS.map(c => el('button', { type: 'button', role: 'radio', css: { '--c': c.c }, aria: { checked: catOf(draft.cat).id === c.id }, onclick: () => { draft.cat = c.id; drawPick(); } }, el('i'), c.name)),
+// 可以選好幾個；點「其他」會清掉別的，全部取消就回到「其他」
+const toggleCat = id => { const l = catsOf(draft).map(c => c.id); setCats(draft, id === 'other' ? [] : l.includes(id) ? l.filter(x => x !== id) : [...l, id]); };
+const drawPick = () => $('pick').replaceChildren(...CATS.map((c, i) => el('button', { type: 'button', role: 'checkbox', css: { '--c': c.c }, aria: { checked: has(draft, c.id) }, onclick: () => { toggleCat(c.id); drawPick(); $('pick').children[i].focus(); } }, el('i'), c.name)),
   el('button', { type: 'button', className: 'more', textContent: '＋ 新類別', onclick: () => { $('newCat').hidden = false; $('newCatName').focus(); } }));
 const drawShots = () => $('shots').replaceChildren(...draft.photos.map((p, i) => el('div', {}, paint(el('img', { alt: `第 ${i + 1} 張照片` }), p), el('button', { type: 'button', className: 'rm', textContent: '✕', aria: { label: `移除第 ${i + 1} 張照片` }, onclick: () => { draft.photos.splice(i, 1); draft.fresh.delete(p); drawShots(); } }))),
   el('button', { type: 'button', className: 'pickPh', textContent: draft.photos.length ? '再加照片' : '選照片', onclick: () => $('file').click() }));
 async function addInEdit() {
   const mine = draft, c = await addCat($('newCatName').value); if (!c || draft !== mine) return;
-  draft.cat = c.id; $('newCat').hidden = true; $('newCatName').value = ''; drawPick();
+  if (!has(draft, c.id)) toggleCat(c.id); $('newCat').hidden = true; $('newCatName').value = ''; drawPick();
 }
 $('newCatAdd').onclick = addInEdit;
 // 按 Enter 是加入類別，不是送出整個活動；注音選字時的 Enter 不算
@@ -427,7 +451,7 @@ $('edit').querySelector('form').onsubmit = async e => {
   if (a.end < a.start) return err('結束日期要在開始日期之後。');
   $('save').disabled = true;
   try { await put(a, [...fresh]); } catch (x) { return err(`沒有存成功，內容還在這裡，可以再按一次。原因：${x?.message || x}`); } finally { $('save').disabled = false; }
-  $('edit').close(); if (ui.pick.size) ui.pick.add(catOf(a.cat).id);
+  $('edit').close(); if (ui.pick.size && !catsOf(a).some(c => ui.pick.has(c.id))) ui.pick.add(catsOf(a)[0].id);
   if (!a.start.startsWith(ui.year) && !a.end.startsWith(ui.year)) ui.year = Number(a.start.slice(0, 4));
   render(); toast('存好了');
 };
@@ -561,9 +585,9 @@ async function addCat(text) {
 }
 function drawCats() {
   const edit = (id, v) => saveSettings({ cats: settings.cats.map(x => x.id === id ? { ...x, ...v } : x) });
-  const count = id => live().filter(a => a.cat === id).length;
+  const count = id => live().filter(a => ids(a).includes(id));
   const del = (c, next) => el('button', { type: 'button', className: 'pill danger', textContent: '刪除', aria: { label: `刪除類別「${c.name}」` }, onclick: async () => {
-    const n = count(c.id); if (n && !await ask(`刪除「${c.name}」？裡面的 ${n} 個活動會留著，改顯示在「其他」。`, '刪除類別')) return;
+    const l = count(c.id), n = l.length, multi = l.some(a => catsOf(a).length > 1); if (n && !await ask(`刪除「${c.name}」？裡面的 ${n} 個活動會留著，${multi ? '還有其他類別的照樣顯示，沒有的' : ''}改顯示在「其他」。`, '刪除類別')) return;
     await saveSettings(next()); drawCats(); } });
   const hidden = settings.hidden || [], gone = BASE.filter(c => hidden.includes(c.id));
   $('myCats').replaceChildren(...CATS.filter(c => c.id !== 'other').map(c => settings.cats.some(x => x.id === c.id) ? el('div', { className: 'catRow' },
@@ -589,7 +613,7 @@ async function importFile(file) {
   try { j = JSON.parse(k < 0 ? text : text.slice(k + 8, text.indexOf('/*END*/', k))); } catch { throw new Error('這不是年記的檔案'); }
   if (!Array.isArray(j?.acts)) throw new Error('這不是年記的檔案');
   const good = j.acts.filter(a => a && typeof a.id === 'string' && okDay(a.start) && okDay(a.end) && a.end >= a.start && !a.deleted).map(a => ({
-    id: a.id, start: a.start, end: a.end, title: String(a.title || '').slice(0, 200), cat: String(a.cat || 'other'), note: String(a.note || ''), photos: (Array.isArray(a.photos) ? a.photos : []).filter(p => typeof p === 'string'), updated: Number(a.updated) || 1 }));
+    id: a.id, start: a.start, end: a.end, title: String(a.title || '').slice(0, 200), cat: String(a.cat || 'other'), ...(Array.isArray(a.cats) && a.cats.length > 1 ? { cats: a.cats.map(String) } : {}), note: String(a.note || ''), photos: (Array.isArray(a.photos) ? a.photos : []).filter(p => typeof p === 'string'), updated: Number(a.updated) || 1 }));
   const have = new Set(await DB.picIds()), known = new Set((await DB.all()).map(a => a.id)); let np = 0;
   for (const id of new Set(good.flatMap(a => a.photos))) { if (have.has(id) || files[id] || typeof j.pics?.[id] !== 'string') continue; const v = toBytes(j.pics[id]); if (v) { await DB.putPic(id, v); np++; } }
   const na = await DB.merge(good);

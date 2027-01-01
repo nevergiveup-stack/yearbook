@@ -58,8 +58,8 @@
     <label for="title">活動</label>
     <input id="title" maxlength="80" autocomplete="off" placeholder="例如：和朋友去台南">
     <div class="dates"><div><label for="start">開始</label><input id="start" type="date" required></div><div><label for="end">結束</label><input id="end" type="date" required></div></div>
-    <p class="lab" id="catLab">類別</p>
-    <div id="pick" role="radiogroup" aria-labelledby="catLab"></div>
+    <p class="lab" id="catLab">類別（可以選好幾個）</p>
+    <div id="pick" role="group" aria-labelledby="catLab"></div>
     <div id="newCat" class="addRow" hidden><input id="newCatName" maxlength="12" autocomplete="off" placeholder="類別名稱，例如：登山" aria-label="新類別的名稱"><button type="button" class="pill" id="newCatAdd">加入</button></div>
     <label for="note">心得（可不填）</label>
     <textarea id="note" rows="4" placeholder="那天發生了什麼？感覺如何？"></textarea>
