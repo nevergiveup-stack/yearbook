@@ -1,12 +1,12 @@
 'use strict';
-const VERSION = 4; // 改版時和 version.txt、sw.js 一起更新
+const VERSION = 5; // 改版時和 version.txt、sw.js 一起更新
 const $ = id => document.getElementById(id);
 const CATS = [['travel', '旅行', '#8dbbee'], ['social', '聚會', '#eda3b3'], ['family', '家人', '#cf9077'], ['stage', '表演創作', '#d57fc6'], ['work', '工作', '#ecc273'], ['movie', '電影', '#b5a5ee'], ['book', '看書', '#93cba4'], ['life', '生活', '#b8b189'],
   ['build', '做東西', '#6fc4cd'], ['win', '成就', '#f29b6c'], ['start', '新開始', '#d8d46a'], ['other', '其他', '#949aab']].map(([id, name, c]) => ({ id, name, c }));
 // 自己加的類別和要統計的名字是個人資料，存在設定裡，不寫在程式裡
 const BASE = [...CATS], EXTRA = ['#6f9fa3', '#c79ad0', '#86a5d8', '#d9a86c', '#8fbf8a', '#d98a96', '#9a93c9', '#b0a07c'];
 let settings = { names: window.SEED?.names || [], cats: window.SEED?.cats || [], updated: 0 };
-const applyCats = () => CATS.splice(0, CATS.length, ...BASE.slice(0, 3), ...settings.cats, ...BASE.slice(3));
+const applyCats = () => CATS.splice(0, CATS.length, ...[...BASE.slice(0, 3), ...settings.cats, ...BASE.slice(3)].filter(c => !(settings.hidden || []).includes(c.id)));
 applyCats();
 const catOf = id => CATS.find(c => c.id === id) || CATS.at(-1);
 const DOW = '日一二三四五六', pad = n => String(n).padStart(2, '0');
@@ -89,7 +89,7 @@ function wide(list) {
     const singles = mine.filter(a => a.start === a.end), dayOf = a => Number(a.start.slice(8));
     const group = l => [...Map.groupBy(l, dayOf)].sort((x, y) => x[0] - y[0]);
     const put = (g, d, row, s, e, flip, text, cls = '') => {
-      const b = el('button', { className: `ev${flip ? ' flip' : ''}${text ? '' : ' only'}${cls}${g.some(a => a.cat === 'win' || a.cat === 'start') ? ' star' : ''}`, aria: { label: g.map(name).join('、') }, css: { ...at(s, e, row), '--c': catOf(g[0].cat).c } },
+      const b = el('button', { className: `ev${flip ? ' flip' : ''}${text ? '' : ' only'}${cls}${g.some(a => ['win', 'start'].includes(catOf(a.cat).id)) ? ' star' : ''}`, aria: { label: g.map(name).join('、') }, css: { ...at(s, e, row), '--c': catOf(g[0].cat).c } },
         ...g.slice(0, 5).map(a => el('i', { className: fade(a), css: { '--c': catOf(a.cat).c } })), text && el('span', { textContent: g.map(name).join('、') }));
       hook(b, g); bits.push(b);
     };
@@ -163,7 +163,7 @@ function stats(list) {
   for (let d = `${y}-01-01`; d <= end; d = shift(d, 1)) { total++; if (on.has(d)) { r++; g = 0; } else { g++; r = 0; } if (r > run[0]) run = [r, d]; if (g > gap[0]) gap = [g, d]; }
   const range = ([n, d]) => n > 1 ? `${md(shift(d, 1 - n))}到${md(d)}` : md(d);
   const max = Math.max(...months.map(l => l.length)), busy = months.findIndex(l => l.length === max), bt = top(months[busy]);
-  const trips = list.filter(a => a.cat === 'travel' && a.start !== a.end).map(a => ({ a, n: Math.round((utc(a.end) - utc(a.start)) / 864e5) + 1 })).sort((a, b) => b.n - a.n), away = new Set(trips.flatMap(({ a, n }) => Array.from({ length: n }, (_, i) => shift(a.start, i)).filter(d => d.startsWith(y))));
+  const trips = list.filter(a => catOf(a.cat).id === 'travel' && a.start !== a.end).map(a => ({ a, n: Math.round((utc(a.end) - utc(a.start)) / 864e5) + 1 })).sort((a, b) => b.n - a.n), away = new Set(trips.flatMap(({ a, n }) => Array.from({ length: n }, (_, i) => shift(a.start, i)).filter(d => d.startsWith(y))));
   const fact = (big, label, more) => el('div', { className: 'fact' }, el('b', { textContent: big }), el('span', { textContent: label }), more && el('small', { textContent: more }));
   const facts = el('div', { className: 'facts' },
     fact(`${busy + 1}月`, '記錄最多的月份', `${max} 筆${bt?.[1] > 1 ? `，最多的是${bt[0]}，有 ${bt[1]} 筆` : ''}`),
@@ -180,7 +180,7 @@ function stats(list) {
   const one = list.filter(a => a.start === a.end), wd = [1, 2, 3, 4, 5, 6, 0].map(i => [`週${DOW[i]}`, one.filter(a => dow(a.start) === i).length]), we = wd[5][1] + wd[6][1];
   const half = cats.filter(c => c.id !== 'other').map(c => { const a = c.l.filter(x => M(x) < 6).length; return { ...c, a, b: c.l.length - a }; }).sort((p, q) => (q.b - q.a) - (p.b - p.a));
   const names = (settings.names).map(n => { const ks = n.split('|'); return [ks[0], list.filter(a => ks.some(k => `${a.title} ${a.note}`.toLowerCase().includes(k.toLowerCase()))).length]; }).filter(n => n[1] > 1).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  const first = list.filter(a => a.cat === 'win' || a.cat === 'start');
+  const first = list.filter(a => ['win', 'start'].includes(catOf(a.cat).id));
   const card = (title, note, ...kids) => el('section', { className: 'panel' }, el('h2', { textContent: title }), note && el('p', { className: 'small', textContent: note }), ...kids);
   box.replaceChildren(facts, ...[
     card('每個月都在忙什麼', '顏色越深，筆數越多。點類別名稱，可以回到日曆看它的分佈。', el('div', { className: 'scroll' }, grid)),
@@ -193,15 +193,15 @@ function stats(list) {
 
 /* 四季分布：算天數而不是筆數，出門七天的旅行才不會只算一筆。聚會和家人合成「親友」 */
 function seasons(list, card) {
-  const y = String(ui.year), now = today(), Q = d => Math.floor((Number(d.slice(5, 7)) - 1) / 3), kin = ['social', 'family'];
-  const themes = CATS.filter(c => c.id !== 'other' && c.id !== 'family').map(c => c.id === 'social' ? { name: '親友', c: c.c, ids: kin } : { name: c.name, c: c.c, ids: [c.id] }).map(t => {
+  const y = String(ui.year), now = today(), Q = d => Math.floor((Number(d.slice(5, 7)) - 1) / 3), kin = CATS.filter(c => ['social', 'family'].includes(c.id)), both = kin.length > 1;
+  const themes = CATS.filter(c => c.id !== 'other' && !(both && c.id === 'family')).map(c => both && c.id === 'social' ? { name: '親友', c: c.c, ids: ['social', 'family'] } : { name: c.name, c: c.c, ids: [c.id] }).map(t => {
     const days = new Set(); for (const a of list) if (t.ids.includes(catOf(a.cat).id)) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(y)) days.add(d);
     const q = [0, 0, 0, 0]; for (const d of days) q[Q(d)]++; return { ...t, q, n: days.size };
   }).filter(t => t.n).sort((a, b) => b.n - a.n);
   if (!themes.length) return null;
   const max = Math.max(...themes.flatMap(t => t.q)), sum = [0, 1, 2, 3].map(i => themes.reduce((s, t) => s + t.q[i], 0)), part = i => y === now.slice(0, 4) && Q(now) === i && now < `${y}-${['03-31', '06-30', '09-30', '12-31'][i]}`;
-  const say = ['工作', '親友', '旅行'].map(n => themes.find(t => t.name === n)).filter(Boolean).map(t => { const m = Math.max(...t.q), k = t.q.flatMap((v, i) => v === m ? [`第 ${i + 1} 季`] : []); return k.length > 3 ? `${t.name}四季一樣多，各 ${m} 天` : `${t.name}在${k.join('、')}最多，${k.length > 1 ? '各' : '有'} ${m} 天`; });
-  const box = card('四季分布', '數字是有幾天。同一天有兩類活動時，兩類各算一天。「親友」是聚會加家人，「其他」沒有算進去。', say.length ? el('p', { className: 'say', textContent: say.join('；') + '。' }) : null,
+  const say = [...new Set(['work', 'social', 'family', 'travel'].map(n => themes.find(t => t.ids.includes(n))).filter(Boolean))].map(t => { const m = Math.max(...t.q), k = t.q.flatMap((v, i) => v === m ? [`第 ${i + 1} 季`] : []); return k.length > 3 ? `${t.name}四季一樣多，各 ${m} 天` : `${t.name}在${k.join('、')}最多，${k.length > 1 ? '各' : '有'} ${m} 天`; });
+  const box = card('四季分布', `數字是有幾天。同一天有兩類活動時，兩類各算一天。${both ? '「親友」是聚會加家人，' : ''}「其他」沒有算進去。`, say.length ? el('p', { className: 'say', textContent: say.join('；') + '。' }) : null,
     el('div', { className: 'seasons' }, el('span'), ...[0, 1, 2, 3].map(i => el('div', { className: 'sh' }, el('b', { textContent: `第 ${i + 1} 季` }), el('small', { textContent: part(i) ? `${i * 3 + 1}月到今天` : `${i * 3 + 1}到${i * 3 + 3}月` }))),
       el('span', { className: 'st', textContent: '比例' }), ...[0, 1, 2, 3].map(i => el('div', { className: 'mix', role: 'img', aria: { label: `第 ${i + 1} 季：${themes.filter(t => t.q[i]).map(t => `${t.name} ${Math.round(t.q[i] / sum[i] * 100)}%`).join('、') || '沒有記錄'}` } }, ...themes.filter(t => t.q[i]).map(t => el('i', { title: `${t.name} ${Math.round(t.q[i] / sum[i] * 100)}%`, css: { '--c': t.c, 'flex-grow': t.q[i] } })))),
       ...themes.flatMap(t => [el('span', { className: 'st', css: { '--c': t.c } }, el('i'), t.name), ...t.q.map(v => el('div', { className: `sq${v && v === Math.max(...t.q) ? ' peak' : ''}` }, el('div', {}, el('i', { css: { '--c': t.c, width: `${v / max * 100}%` } })), el('b', { textContent: v || '' })))])));
@@ -283,7 +283,7 @@ function render() {
   $('year').textContent = ui.year; document.title = `${ui.year} 年記`;
   $('peek').hidden = true;
   const days = new Set(), trip = new Set();
-  for (const a of all) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(ui.year)) { days.add(d); if (a.cat === 'travel' && a.start !== a.end) trip.add(d); }
+  for (const a of all) for (let d = a.start; d <= a.end; d = shift(d, 1)) if (d.startsWith(ui.year)) { days.add(d); if (catOf(a.cat).id === 'travel' && a.start !== a.end) trip.add(d); }
   $('sum').textContent = all.length ? [`${all.length} 個活動`, `${all.reduce((s, a) => s + a.photos.length, 0)} 張照片`, trip.size && `旅行 ${trip.size} 天`, `${days.size} 天有記錄`].filter(Boolean).join('，') : '還沒有記錄';
   $('cats').replaceChildren(...CATS.map(c => [c, all.filter(a => catOf(a.cat) === c).length]).filter(([, n]) => n).map(([c, n]) => el('button', {
     css: { '--c': c.c }, aria: { pressed: ui.pick === c.id }, onclick: () => { ui.pick = ui.pick === c.id ? '' : c.id; if (ui.view === 'stats') ui.view = 'fit'; render(); },
@@ -353,7 +353,7 @@ function openEdit(a, s, e) {
   $('newCat').hidden = true; $('newCatName').value = '';
   drawShots(); drawPick(); $('edit').showModal(); $('edit').scrollTop = 0;
 }
-const drawPick = () => $('pick').replaceChildren(...CATS.map(c => el('button', { type: 'button', role: 'radio', css: { '--c': c.c }, aria: { checked: draft.cat === c.id }, onclick: () => { draft.cat = c.id; drawPick(); } }, el('i'), c.name)),
+const drawPick = () => $('pick').replaceChildren(...CATS.map(c => el('button', { type: 'button', role: 'radio', css: { '--c': c.c }, aria: { checked: catOf(draft.cat).id === c.id }, onclick: () => { draft.cat = c.id; drawPick(); } }, el('i'), c.name)),
   el('button', { type: 'button', className: 'more', textContent: '＋ 新類別', onclick: () => { $('newCat').hidden = false; $('newCatName').focus(); } }));
 const drawShots = () => $('shots').replaceChildren(...draft.photos.map((p, i) => el('div', {}, paint(el('img', { alt: `第 ${i + 1} 張照片` }), p), el('button', { type: 'button', className: 'rm', textContent: '✕', aria: { label: `移除第 ${i + 1} 張照片` }, onclick: () => { draft.photos.splice(i, 1); draft.fresh.delete(p); drawShots(); } }))),
   el('button', { type: 'button', className: 'pickPh', textContent: draft.photos.length ? '再加照片' : '選照片', onclick: () => $('file').click() }));
@@ -545,22 +545,27 @@ $('names').onchange = () => {
 async function addCat(text) {
   const n = text.trim().slice(0, 12); if (!n) return null;
   const old = CATS.find(c => c.name === n); if (old) return old;
+  const gone = BASE.find(c => c.name === n); if (gone) { await saveSettings({ hidden: settings.hidden.filter(x => x !== gone.id) }); return gone; } // 加回刪掉的內建類別
   const c = { id: 'c' + newId().slice(0, 8), name: n, c: EXTRA.find(c => !settings.cats.some(x => x.c === c)) || EXTRA[settings.cats.length % EXTRA.length] };
   await saveSettings({ cats: [...settings.cats, c] }); return c;
 }
 function drawCats() {
   const edit = (id, v) => saveSettings({ cats: settings.cats.map(x => x.id === id ? { ...x, ...v } : x) });
-  $('myCats').replaceChildren(...(settings.cats.length ? settings.cats.map(c => el('div', { className: 'catRow' },
+  const count = id => live().filter(a => a.cat === id).length;
+  const del = (c, next) => el('button', { type: 'button', className: 'pill danger', textContent: '刪除', aria: { label: `刪除類別「${c.name}」` }, onclick: async () => {
+    const n = count(c.id); if (n && !await ask(`刪除「${c.name}」？裡面的 ${n} 個活動會留著，改顯示在「其他」。`, '刪除類別')) return;
+    await saveSettings(next()); drawCats(); } });
+  const hidden = settings.hidden || [], gone = BASE.filter(c => hidden.includes(c.id));
+  $('myCats').replaceChildren(...CATS.filter(c => c.id !== 'other').map(c => settings.cats.some(x => x.id === c.id) ? el('div', { className: 'catRow' },
     el('input', { type: 'color', value: c.c, aria: { label: `「${c.name}」的顏色` }, onchange: e => edit(c.id, { c: e.target.value }) }),
     el('input', { value: c.name, maxLength: 12, aria: { label: `「${c.name}」的名稱` }, onchange: async e => {
-      const n = e.target.value.trim(); if (!n || CATS.some(x => x.id !== c.id && x.name === n)) { if (n) toast(`已經有「${n}」了`); e.target.value = c.name; return; }
+      const n = e.target.value.trim(); if (!n || [...CATS, ...BASE].some(x => x.id !== c.id && x.name === n)) { if (n) toast(`已經有「${n}」了`); e.target.value = c.name; return; }
       await edit(c.id, { name: n }); drawCats(); } }),
-    el('button', { type: 'button', className: 'pill danger', textContent: '刪除', aria: { label: `刪除類別「${c.name}」` }, onclick: async () => {
-      const n = live().filter(a => a.cat === c.id).length;
-      if (n && !await ask(`刪除「${c.name}」？裡面的 ${n} 個活動會留著，改顯示在「其他」。`, '刪除類別')) return;
-      await saveSettings({ cats: settings.cats.filter(x => x.id !== c.id) }); drawCats(); } }))) : [el('p', { className: 'small', textContent: '還沒有自己的類別。' })]));
+    del(c, () => ({ cats: settings.cats.filter(x => x.id !== c.id) })))
+    : el('div', { className: 'catRow', css: { '--c': c.c } }, el('i'), el('span', { textContent: c.name }), del(c, () => ({ hidden: [...(settings.hidden || []), c.id] })))),
+    gone.length ? el('p', { className: 'small gone' }, '已刪除的內建類別，點一下可以加回來：', ...gone.map(c => el('button', { type: 'button', textContent: c.name, aria: { label: `加回「${c.name}」` }, onclick: async () => { await saveSettings({ hidden: settings.hidden.filter(x => x !== c.id) }); drawCats(); } }))) : '');
 }
-const addInSettings = async () => { const before = settings.cats.length, c = await addCat($('setCatName').value); if (!c) return; if (settings.cats.length === before) toast(`已經有「${c.name}」了`); $('setCatName').value = ''; drawCats(); };
+const addInSettings = async () => { const before = CATS.length, c = await addCat($('setCatName').value); if (!c) return; if (CATS.length === before) toast(`已經有「${c.name}」了`); $('setCatName').value = ''; drawCats(); };
 $('setCatAdd').onclick = addInSettings; onEnter('setCatName', addInSettings);
 async function signOut() {
   if (!await ask(waitingUp() ? '還有內容沒有同步，登出會一起刪掉。確定登出？' : '登出並清掉這台裝置上的暫存？Drive 裡的內容不受影響。', '登出')) return;
@@ -579,7 +584,7 @@ async function importFile(file) {
   for (const id of new Set(good.flatMap(a => a.photos))) { if (have.has(id) || files[id] || typeof j.pics?.[id] !== 'string') continue; const v = toBytes(j.pics[id]); if (v) { await DB.putPic(id, v); np++; } }
   const na = await DB.merge(good);
   const S = j.settings || j, cats = (S.cats || []).filter(c => c?.id && c.name && /^#[0-9a-f]{6}$/i.test(c.c) && !settings.cats.some(x => x.id === c.id || x.name === c.name)), names = (S.names || []).filter(n => typeof n === 'string' && !settings.names.includes(n));
-  if (cats.length || names.length) { settings = { names: [...settings.names, ...names], cats: [...settings.cats, ...cats.map(({ id, name, c }) => ({ id, name, c }))], updated: Date.now() }; await DB.setKv('settings', settings); }
+  if (cats.length || names.length) { settings = { ...settings, names: [...settings.names, ...names], cats: [...settings.cats, ...cats.map(({ id, name, c }) => ({ id, name, c }))], updated: Date.now() }; await DB.setKv('settings', settings); }
   for (const a of live()) if (a.sample) acts.delete(a.id);
   await load(); if (good.length) ui.year = Number(good.map(a => a.start).sort().at(-1).slice(0, 4));
   render(); scheduleSync(300);
