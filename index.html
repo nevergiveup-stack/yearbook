@@ -59,6 +59,7 @@
     <div class="dates"><div><label for="start">開始</label><input id="start" type="date" required></div><div><label for="end">結束</label><input id="end" type="date" required></div></div>
     <p class="lab" id="catLab">類別</p>
     <div id="pick" role="radiogroup" aria-labelledby="catLab"></div>
+    <div id="newCat" class="addRow" hidden><input id="newCatName" maxlength="12" autocomplete="off" placeholder="類別名稱，例如：登山" aria-label="新類別的名稱"><button type="button" class="pill" id="newCatAdd">加入</button></div>
     <label for="note">心得（可不填）</label>
     <textarea id="note" rows="4" placeholder="那天發生了什麼？感覺如何？"></textarea>
     <p id="err" class="danger" role="alert" hidden></p>
@@ -78,9 +79,9 @@
   <div class="acts"><button class="pill" id="importBtn">匯入檔案</button><button class="pill" id="exportBtn">下載備份</button></div>
   <input id="importFile" type="file" accept=".json,.html,application/json,text/html" hidden>
   <p class="small" id="ioHint" role="status"></p>
-  <label for="myCats">自己的類別（一行一個）</label>
-  <textarea id="myCats" rows="3" placeholder="例如：登山"></textarea>
-  <p class="small">刪掉類別後，原本的活動會顯示在「其他」。</p>
+  <h3>自己的類別</h3>
+  <div id="myCats"></div>
+  <div class="addRow"><input id="setCatName" maxlength="12" autocomplete="off" placeholder="類別名稱，例如：登山" aria-label="新類別的名稱"><button type="button" class="pill" id="setCatAdd">新增</button></div>
   <label for="names">分析裡要統計的名字（一行一個）</label>
   <textarea id="names" rows="5" placeholder="例如：小美=美美"></textarea>
   <p class="small">同一個人有不同寫法時，用等號連起來。</p>

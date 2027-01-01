@@ -349,11 +349,21 @@ function openEdit(a, s, e) {
   $('editTitle').textContent = a ? '編輯活動' : '新增活動';
   $('title').value = draft.title; $('start').value = draft.start; $('end').value = draft.end; $('note').value = draft.note;
   $('del').hidden = !a; $('err').hidden = true; $('shotHint').textContent = a ? '' : '先選照片，日期會照拍攝日填好。';
+  $('newCat').hidden = true; $('newCatName').value = '';
   drawShots(); drawPick(); $('edit').showModal(); $('edit').scrollTop = 0;
 }
-const drawPick = () => $('pick').replaceChildren(...CATS.map(c => el('button', { type: 'button', role: 'radio', css: { '--c': c.c }, aria: { checked: draft.cat === c.id }, onclick: () => { draft.cat = c.id; drawPick(); } }, el('i'), c.name)));
+const drawPick = () => $('pick').replaceChildren(...CATS.map(c => el('button', { type: 'button', role: 'radio', css: { '--c': c.c }, aria: { checked: draft.cat === c.id }, onclick: () => { draft.cat = c.id; drawPick(); } }, el('i'), c.name)),
+  el('button', { type: 'button', className: 'more', textContent: '＋ 新類別', onclick: () => { $('newCat').hidden = false; $('newCatName').focus(); } }));
 const drawShots = () => $('shots').replaceChildren(...draft.photos.map((p, i) => el('div', {}, paint(el('img', { alt: `第 ${i + 1} 張照片` }), p), el('button', { type: 'button', className: 'rm', textContent: '✕', aria: { label: `移除第 ${i + 1} 張照片` }, onclick: () => { draft.photos.splice(i, 1); draft.fresh.delete(p); drawShots(); } }))),
   el('button', { type: 'button', className: 'pickPh', textContent: draft.photos.length ? '再加照片' : '選照片', onclick: () => $('file').click() }));
+async function addInEdit() {
+  const mine = draft, c = await addCat($('newCatName').value); if (!c || draft !== mine) return;
+  draft.cat = c.id; $('newCat').hidden = true; $('newCatName').value = ''; drawPick();
+}
+$('newCatAdd').onclick = addInEdit;
+// 按 Enter 是加入類別，不是送出整個活動；注音選字時的 Enter 不算
+const onEnter = (id, fn) => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!e.isComposing && e.keyCode !== 229) fn(); } });
+onEnter('newCatName', addInEdit);
 async function takenOn(file) { // 從 EXIF 找拍攝時間；JPEG 和 HEIC 都是明文，取最早的一個
   const s = new TextDecoder('latin1').decode(await file.arrayBuffer());
   const hits = [...s.matchAll(/((?:19|20)\d\d):([01]\d):([0-3]\d) \d\d:\d\d:\d\d/g)].map(m => `${m[1]}-${m[2]}-${m[3]}`).filter(d => !isNaN(utc(d)) && iso(utc(d)) === d);
@@ -398,6 +408,7 @@ async function put(a, pics) {
 $('edit').querySelector('form').onsubmit = async e => {
   e.preventDefault();
   const err = m => { $('err').textContent = m; $('err').hidden = false; $('err').scrollIntoView({ block: 'nearest' }); };
+  if (!$('newCat').hidden && $('newCatName').value.trim()) await addInEdit(); // 打了類別名稱，但忘了按「加入」
   const { fresh, isNew, ...a } = draft;
   Object.assign(a, { title: $('title').value.trim(), start: $('start').value, end: $('end').value || $('start').value, note: $('note').value.trim() });
   const lost = (acts.get(a.id)?.photos || []).filter(p => !a.photos.includes(p)); if (lost.length) a.gone = [...new Set([...(a.gone || []), ...lost])];
@@ -490,19 +501,40 @@ function drawSettings() {
     folderId && el('a', { className: 'pill', textContent: '開啟 Drive 資料夾', target: '_blank', rel: 'noopener', href: `https://drive.google.com/drive/folders/${encodeURIComponent(folderId)}` }),
     account && el('button', { className: 'pill', textContent: '登出', onclick: signOut })].filter(Boolean));
   if (document.activeElement !== $('names')) $('names').value = settings.names.map(x => x.replaceAll('|', '=')).join('\n');
-  if (document.activeElement !== $('myCats')) $('myCats').value = settings.cats.map(c => c.name).join('\n');
+  if (!$('myCats').contains(document.activeElement)) drawCats();
 }
 $('gear').onclick = () => { $('ioHint').textContent = ''; drawSettings(); $('settings').showModal(); $('settings').scrollTop = 0; };
 $('setClose').onclick = () => $('settings').close();
 const lines = id => [...new Set($(id).value.split('\n').map(x => x.trim()).filter(Boolean))];
-const saveSettings = async () => {
-  const names = lines('names').map(x => x.split(/[=＝|]/).map(y => y.trim()).filter(Boolean).join('|')).filter(Boolean), pool = EXTRA.filter(c => !settings.cats.some(x => x.c === c));
-  const cats = lines('myCats').filter(n => !BASE.some(b => b.name === n)).map(n => settings.cats.find(c => c.name === n) || { id: 'c' + newId().slice(0, 8), name: n.slice(0, 12), c: pool.shift() || EXTRA[n.length % EXTRA.length] });
-  if (JSON.stringify([names, cats]) === JSON.stringify([settings.names, settings.cats])) return;
-  settings = { names, cats, updated: Date.now() }; applyCats(); render();
+async function saveSettings(next) {
+  settings = { ...settings, ...next, updated: Date.now() }; applyCats(); render();
   try { await DB.setKv('settings', settings); scheduleSync(); } catch (e) { toast(`設定沒有存成功：${e.message}`); }
+}
+$('names').onchange = () => {
+  const names = lines('names').map(x => x.split(/[=＝|]/).map(y => y.trim()).filter(Boolean).join('|')).filter(Boolean);
+  if (JSON.stringify(names) !== JSON.stringify(settings.names)) saveSettings({ names });
 };
-$('names').onchange = $('myCats').onchange = saveSettings;
+// 新增類別；同名的已經有了，就直接用原本那個
+async function addCat(text) {
+  const n = text.trim().slice(0, 12); if (!n) return null;
+  const old = CATS.find(c => c.name === n); if (old) return old;
+  const c = { id: 'c' + newId().slice(0, 8), name: n, c: EXTRA.find(c => !settings.cats.some(x => x.c === c)) || EXTRA[settings.cats.length % EXTRA.length] };
+  await saveSettings({ cats: [...settings.cats, c] }); return c;
+}
+function drawCats() {
+  const edit = (id, v) => saveSettings({ cats: settings.cats.map(x => x.id === id ? { ...x, ...v } : x) });
+  $('myCats').replaceChildren(...(settings.cats.length ? settings.cats.map(c => el('div', { className: 'catRow' },
+    el('input', { type: 'color', value: c.c, aria: { label: `「${c.name}」的顏色` }, onchange: e => edit(c.id, { c: e.target.value }) }),
+    el('input', { value: c.name, maxLength: 12, aria: { label: `「${c.name}」的名稱` }, onchange: async e => {
+      const n = e.target.value.trim(); if (!n || CATS.some(x => x.id !== c.id && x.name === n)) { if (n) toast(`已經有「${n}」了`); e.target.value = c.name; return; }
+      await edit(c.id, { name: n }); drawCats(); } }),
+    el('button', { type: 'button', className: 'pill danger', textContent: '刪除', aria: { label: `刪除類別「${c.name}」` }, onclick: async () => {
+      const n = live().filter(a => a.cat === c.id).length;
+      if (n && !await ask(`刪除「${c.name}」？裡面的 ${n} 個活動會留著，改顯示在「其他」。`, '刪除類別')) return;
+      await saveSettings({ cats: settings.cats.filter(x => x.id !== c.id) }); drawCats(); } }))) : [el('p', { className: 'small', textContent: '還沒有自己的類別。' })]));
+}
+const addInSettings = async () => { const before = settings.cats.length, c = await addCat($('setCatName').value); if (!c) return; if (settings.cats.length === before) toast(`已經有「${c.name}」了`); $('setCatName').value = ''; drawCats(); };
+$('setCatAdd').onclick = addInSettings; onEnter('setCatName', addInSettings);
 async function signOut() {
   if (!await ask(waitingUp() ? '還有內容沒有同步，登出會一起刪掉。確定登出？' : '登出並清掉這台裝置上的暫存？Drive 裡的內容不受影響。', '登出')) return;
   clearTimeout(syncTimer); Drive.signOut(); await wipe(); $('settings').close(); render();
