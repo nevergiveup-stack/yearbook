@@ -114,9 +114,9 @@ const Drive = (() => {
       const j = await json(`${API}/files/${f.id}?alt=media`);
       set = newer(set, j.settings); for (const a of j.acts || []) remote.set(a.id, newer(remote.get(a.id), a));
     }
-    await DB.merge([...remote.values()]);
+    const got = await DB.merge([...remote.values()]);
     const local = await DB.all(), mySet = await DB.kv('settings'), settings = newer(set, mySet) || null;
-    if (settings && settings !== mySet) await DB.setKv('settings', settings);
+    const newSet = settings && settings !== mySet; if (newSet) await DB.setKv('settings', settings);
     const text = pack(local, settings);
     if (!data.length || text !== pack([...remote.values()], set)) {
       const meta = { name: '年記資料.json', appProperties: { yb: 'data' } };
@@ -133,6 +133,7 @@ const Drive = (() => {
       if (have.has(id)) await DB.dropPic(id);
     }
     await DB.setKv('files', files);
+    return got > 0 || !!newSet || todo.length > 0 || gone.size > 0;
   }
 
   return {

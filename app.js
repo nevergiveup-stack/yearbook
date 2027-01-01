@@ -1,4 +1,5 @@
 'use strict';
+const VERSION = 4; // 改版時和 version.txt、sw.js 一起更新
 const $ = id => document.getElementById(id);
 const CATS = [['travel', '旅行', '#8dbbee'], ['social', '聚會', '#eda3b3'], ['family', '家人', '#cf9077'], ['stage', '表演創作', '#d57fc6'], ['work', '工作', '#ecc273'], ['movie', '電影', '#b5a5ee'], ['book', '看書', '#93cba4'], ['life', '生活', '#b8b189'],
   ['build', '做東西', '#6fc4cd'], ['win', '成就', '#f29b6c'], ['start', '新開始', '#d8d46a'], ['other', '其他', '#949aab']].map(([id, name, c]) => ({ id, name, c }));
@@ -455,9 +456,16 @@ async function load() {
   synced = await DB.kv('synced') || {}; syncedSet = await DB.kv('syncedSet') || 0;
   const s = await DB.kv('settings'); if (s && Array.isArray(s.names) && Array.isArray(s.cats)) { settings = s; applyCats(); }
 }
+// 提醒列出現或消失時，日曆高度要重算
+const showState = () => { const was = $('stale').hidden; syncButton(); if (was !== $('stale').hidden) render(); };
+const clock = t => { const d = new Date(t); return `${d.getHours()}:${pad(d.getMinutes())}`; };
 function syncButton() {
   const b = $('sync'); b.hidden = !Drive.enabled;
-  b.textContent = syncing ? (upLeft ? `上傳中，剩 ${upLeft} 張` : '同步中') : !account ? '登入 Google' : !Drive.ready() ? '重新登入' : syncError ? '再試同步' : waitingUp() ? '等待同步' : '已同步';
+  b.textContent = syncing ? (upLeft ? `上傳中，剩 ${upLeft} 張` : '同步中') : !account ? '登入 Google' : !Drive.ready() ? '重新登入' : syncError ? '再試同步' : waitingUp() ? '等待同步' : lastSync ? `已同步 ${clock(lastSync)}` : '同步';
+  b.classList.toggle('alert', !syncing && !!account && (!Drive.ready() || !!syncError));
+  const n = waitingUp(), t = $('stale'); t.hidden = !Drive.enabled || !account || (Drive.ready() && !syncError) || syncing;
+  t.firstChild.textContent = (n ? `有 ${n} 項修改還沒存到 Drive，其他裝置看不到。` : '這裡可能不是最新的內容。') + (Drive.ready() ? '' : 'Google 登入每小時會過期，');
+  t.lastChild.textContent = Drive.ready() ? '再試一次' : '重新登入就會同步';
 }
 async function claimAccount() {
   const who = await Drive.account(), before = account;
@@ -477,17 +485,35 @@ async function connect() {
 }
 async function sync() {
   if (syncing || !Drive.enabled || !Drive.ready() || !account || !navigator.onLine) return;
-  syncing = true; syncButton();
-  try { await Drive.sync(n => { upLeft = n; syncButton(); }); syncError = ''; lastSync = Date.now(); }
+  syncing = true; const quiet = setTimeout(syncButton, 600); let changed = true;
+  try { changed = await Drive.sync(n => { upLeft = n; syncButton(); }); syncError = ''; lastSync = Date.now(); }
   catch (e) { console.error(e); if (syncError !== e.message) toast(e.message); syncError = e.message; }
-  syncing = false; upLeft = 0;
-  await load(); render(); if ($('settings').open) drawSettings();
+  clearTimeout(quiet); syncing = false; upLeft = 0;
+  await load(); changed ? render() : showState(); if ($('settings').open) drawSettings();
   if (!syncError && waitingUp()) scheduleSync(); // 同步期間又有修改
 }
 function scheduleSync(ms = 1500) { clearTimeout(syncTimer); if (Drive.enabled) syncTimer = setTimeout(sync, ms); }
-$('sync').onclick = connect;
+$('sync').onclick = $('stale').lastChild.onclick = connect;
 addEventListener('online', () => scheduleSync(300));
-document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastSync > 60e3) scheduleSync(300); });
+// 開著的時候每分鐘、回到這個畫面時立刻，去 Drive 拿別台裝置的修改，也檢查網頁有沒有新版
+const POLL = window.YB_POLL || 60e3;
+function wake(force) {
+  if (document.hidden) return;
+  showState(); checkVersion();
+  if (Date.now() - lastSync > (force ? 5e3 : POLL - 1e3)) scheduleSync(100);
+}
+document.addEventListener('visibilitychange', () => wake(true));
+for (const e of ['focus', 'pageshow']) addEventListener(e, () => wake(true));
+setInterval(wake, POLL);
+async function checkVersion() {
+  if (!Drive.enabled) return;
+  try {
+    const r = await fetch('version.txt', { cache: 'no-store' }), v = r.ok && Number(await r.text());
+    // 正在編輯時不重新整理；同一版只試一次，避免一直重開
+    if (!v || v <= VERSION || syncing || document.querySelector('dialog[open]') || sessionStorage.getItem('yb-tried') === String(v)) return;
+    sessionStorage.setItem('yb-tried', v); location.reload();
+  } catch {}
+}
 
 /* ---------- 設定、匯入與匯出 ---------- */
 function ask(text, yes) {
@@ -496,6 +522,7 @@ function ask(text, yes) {
 function drawSettings() {
   const n = live().filter(a => !a.sample).length, w = waitingUp();
   $('store').textContent = !Drive.enabled ? `內容只存在這個瀏覽器，共 ${n} 個活動。` : account ? `存在 ${account} 的 Google Drive「年記」資料夾，共 ${n} 個活動。${w ? '還有內容等待同步。' : ''}` : `還沒登入，${n} 個活動只存在這個瀏覽器。`;
+  $('ver').textContent = `版本 ${VERSION}`;
   $('storeActions').replaceChildren(...[
     Drive.enabled && el('button', { className: 'pill', textContent: account && Drive.ready() ? '立即同步' : account ? '重新登入' : '登入 Google', onclick: connect }),
     folderId && el('a', { className: 'pill', textContent: '開啟 Drive 資料夾', target: '_blank', rel: 'noopener', href: `https://drive.google.com/drive/folders/${encodeURIComponent(folderId)}` }),

@@ -41,6 +41,8 @@ h1{font-size:clamp(40px,4.6vw,56px);line-height:1.1;font-weight:600;letter-spaci
 #cats [aria-pressed=true]{background:linear-gradient(180deg,#ffffffb3,#ffffff40),var(--c);font-weight:600;box-shadow:var(--rim),0 0 0 2px var(--ink),var(--drop)}
 #cats [aria-pressed=true] b{color:var(--ink)}
 #notice{padding:0 0 14px}
+#stale{margin:0 0 12px;padding:8px 14px;border-radius:14px;background:#ffe9c9d9;box-shadow:inset 0 0 0 1px #d99a4a99}#stale button{font-weight:600;text-decoration:underline;min-height:36px;padding:0 2px}
+#sync.alert{background:linear-gradient(180deg,#fff3df,#ffd9a0)}
 #notice button{font-weight:600;text-decoration:underline;min-height:36px;padding:0 4px}
 
 /* 全年：一個月一列，一天一格 */
