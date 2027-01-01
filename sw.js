@@ -1,5 +1,5 @@
 // 離線時仍可開啟；有網路時一律拿最新版。
-const SHELL = 'yb-shell-5';
+const SHELL = 'yb-shell-6';
 const FILES = ['./', 'style.css', 'config.js', 'db.js', 'drive.js', 'samples.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil((async () => {
